@@ -27,7 +27,11 @@ from PySide6.QtGui import (QBrush, QColor, QDesktopServices, QDrag, QFont,
                            QFontMetrics, QGuiApplication, QIcon, QKeySequence,
                            QLinearGradient, QPainter, QPainterPath, QPen,
                            QPixmap, QRadialGradient, QShortcut)
+from PySide6.QtGui import QImageReader
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
+from PySide6.QtWebEngineCore import (QWebEnginePage, QWebEngineProfile,
+                                     QWebEngineScript)
+from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtMultimediaWidgets import QVideoWidget
 from PySide6.QtNetwork import (QLocalServer, QLocalSocket,
                                QNetworkAccessManager, QNetworkReply,
@@ -44,6 +48,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QButtonGroup,
                                QWidget)
 
 import core
+import imaging
 from core import (APP_NAME, IS_WIN, MEDIA_EXT, MI_LISTS, MI_PAGE, MI_REGIONS,
                   MODES, PAGE_SIZE, ROOT, THUMBS, Bridge, Settings,
                   StreamRelay, Task, deno_path, download, ffmpeg_path, is_url,
@@ -93,6 +98,11 @@ _ICONS = {
     "pause": '<path d="M8 5v14M16 5v14" stroke-width="3"/>',
     "volume": '<path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/>',
     "close": '<path d="M6 6l12 12M18 6L6 18"/>',
+    "pinterest": '<circle cx="12" cy="12" r="9"/><path d="M10.5 20.5l2-8.5M10 12.5a3 3 0 1 1 4 2.4c-1.2.4-2.4-.3-2.4-.3"/>',
+    "back": '<path d="M15 5l-7 7 7 7"/>',
+    "fwd": '<path d="M9 5l7 7-7 7"/>',
+    "reload": '<path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/>',
+    "home": '<path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/>',
     "external": '<path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
 }
 
@@ -193,6 +203,14 @@ def fmt_size(b: int) -> str:
 
 def is_video_file(p: str) -> bool:
     return Path(p).suffix.lower() in (".mp4", ".mov")
+
+
+def is_image_file(p: str) -> bool:
+    return Path(p).suffix.lower() in (".png", ".jpg", ".jpeg")
+
+
+def file_kind_label(p: str) -> str:
+    return "Vidéo" if is_video_file(p) else ("Image" if is_image_file(p) else "Son")
 
 
 def reveal_in_explorer(path: str):
@@ -335,7 +353,13 @@ class TileDelegate(QStyledItemDelegate):
             draw_instant_button(p, thumb.center() - QPoint(0, 3), 30, d["item"]["color"])
         else:
             pm = self.win.thumb_for(d)
-            if pm and not pm.isNull():
+            if pm and not pm.isNull() and kind == "file" and is_image_file(d["path"]):
+                p.fillRect(thumb, QColor("#101013"))
+                fit = pm.scaled(thumb.size() * 2, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+                fit.setDevicePixelRatio(2)
+                tl = thumb.center() - QPoint(int(fit.width() / 4), int(fit.height() / 4))
+                p.drawPixmap(tl, fit)
+            elif pm and not pm.isNull():
                 scaled = pm.scaled(thumb.size() * 2, Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation)
                 sx = (scaled.width() - thumb.width() * 2) // 2
                 sy = (scaled.height() - thumb.height() * 2) // 2
@@ -381,7 +405,7 @@ class TileDelegate(QStyledItemDelegate):
                            QColor(0, 0, 0, 180))
         else:
             self._pill(p, thumb.x() + 6, thumb.y() + 6,
-                       "Vidéo" if is_video_file(d["path"]) else "Son", QColor(0, 0, 0, 180))
+                       file_kind_label(d["path"]), QColor(0, 0, 0, 180))
 
         # durée en bas à droite
         dur = fmt_duration(d["video"].get("duration")) if kind == "yt" else d.get("dur", "")
@@ -722,6 +746,160 @@ class PreviewPanel(QFrame):
     def _download(self, mode):
         if self.d and self.d.get("state") != "downloading":
             self.win.start_download(self.d, mode)
+
+
+# --------------------------------------------------------------------------- #
+#  Pinterest intégré                                                           #
+# --------------------------------------------------------------------------- #
+PIN_HOME = "https://www.pinterest.com/"
+
+
+class PinPage(QWebEnginePage):
+    """Page Pinterest : lit les demandes de la barre (console.log "YTR:…") et gère les fenêtres
+    de connexion (Google, Facebook…)."""
+
+    def __init__(self, profile, pane: "PinterestPane"):
+        super().__init__(profile, pane)
+        self.pane = pane
+
+    def javaScriptConsoleMessage(self, level, message, line, source):
+        if message.startswith("YTR:"):
+            try:
+                self.pane.request(json.loads(message[4:]))
+            except Exception:
+                log_error("Message Pinterest illisible : " + message[:300])
+
+    def createWindow(self, _type):
+        dlg = QDialog(self.pane)
+        dlg.setWindowTitle("Connexion")
+        dlg.resize(520, 680)
+        lay = QVBoxLayout(dlg)
+        lay.setContentsMargins(0, 0, 0, 0)
+        view = QWebEngineView(dlg)
+        page = QWebEnginePage(self.profile(), view)
+        view.setPage(page)
+        page.windowCloseRequested.connect(dlg.close)
+        lay.addWidget(view)
+        dlg.setAttribute(Qt.WA_DeleteOnClose)
+        dlg.show()
+        return page
+
+
+class PinterestPane(QWidget):
+    def __init__(self, win: "MainWindow"):
+        super().__init__()
+        self.win = win
+        self.query = ""
+        self.recent: list[str] = []
+        v = QVBoxLayout(self)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.setSpacing(8)
+
+        nav = QHBoxLayout()
+        nav.setSpacing(2)
+        self.view = QWebEngineView()
+        for icon, tip, fn in (("back", "Précédent", lambda: self.view.back()),
+                              ("fwd", "Suivant", lambda: self.view.forward()),
+                              ("reload", "Recharger", lambda: self.view.reload()),
+                              ("home", "Accueil Pinterest", lambda: self.view.setUrl(QUrl(PIN_HOME)))):
+            b = QToolButton()
+            b.setObjectName("tb")
+            b.setIcon(svg_icon(icon, TEXT, 16))
+            b.setToolTip(tip)
+            b.setCursor(Qt.PointingHandCursor)
+            b.clicked.connect(fn)
+            nav.addWidget(b)
+        self.url_lbl = QLabel()
+        self.url_lbl.setObjectName("hint")
+        nav.addSpacing(8)
+        nav.addWidget(self.url_lbl, 1)
+        ext = QToolButton()
+        ext.setObjectName("tb")
+        ext.setIcon(svg_icon("external", MUTED, 16))
+        ext.setToolTip("Ouvrir cette page dans ton navigateur")
+        ext.clicked.connect(lambda: QDesktopServices.openUrl(self.view.url()))
+        nav.addWidget(ext)
+        v.addLayout(nav)
+
+        # profil enregistré dans le dossier d'installation : la connexion reste après redémarrage
+        web_dir = core.CACHE / "web"
+        self.profile = QWebEngineProfile("pinterest", self)
+        self.profile.setPersistentStoragePath(str(web_dir / "storage"))
+        self.profile.setCachePath(str(web_dir / "cache"))
+        self.profile.setPersistentCookiesPolicy(QWebEngineProfile.ForcePersistentCookies)
+        ua = self.profile.httpUserAgent()
+        self.profile.setHttpUserAgent(" ".join(t for t in ua.split() if not t.startswith("QtWebEngine/")))
+        js = (Path(__file__).with_name("pinterest_overlay.js")).read_text(encoding="utf-8")
+        script = QWebEngineScript()
+        script.setName("ytr-overlay")
+        script.setSourceCode(js)
+        script.setInjectionPoint(QWebEngineScript.DocumentReady)
+        script.setWorldId(QWebEngineScript.MainWorld)
+        script.setRunsOnSubFrames(False)
+        self.profile.scripts().insert(script)
+        self.page = PinPage(self.profile, self)
+        self.view.setPage(self.page)
+        self.view.urlChanged.connect(lambda u: self.url_lbl.setText(u.toString()[:120]))
+        self.view.setUrl(QUrl(PIN_HOME))
+        v.addWidget(self.view, 1)
+
+        head = QHBoxLayout()
+        t = QLabel("Imports récents")
+        t.setObjectName("h")
+        hint = QLabel("glisse une image sur ta timeline ou dans le Media Pool")
+        hint.setObjectName("hint")
+        head.addWidget(t)
+        head.addSpacing(8)
+        head.addWidget(hint, 1)
+        v.addLayout(head)
+        self.tray = TileView(win, "Survole une image Pinterest puis clique Import, Cutout, 2x ou 4x.\n"
+                                  "Les images apparaissent ici et dans « Téléchargements ».")
+        self.tray.setWrapping(False)
+        self.tray.setFlow(QListView.LeftToRight)
+        self.tray.setFixedHeight(CARD_H + 18)
+        self.tray.setHorizontalScrollMode(QAbstractItemView.ScrollPerPixel)
+        self.tray.delegate.button_clicked.connect(win._tile_button)
+        self.tray.delegate.play_clicked.connect(win.open_preview)
+        self.tray.itemDoubleClicked.connect(win._double_click)
+        self.tray.customContextMenuRequested.connect(lambda pos: win._context_menu(self.tray, pos))
+        v.addWidget(self.tray)
+
+    def search(self, q: str):
+        from urllib.parse import quote
+        self.query = q
+        self.view.setUrl(QUrl(f"https://www.pinterest.com/search/pins/?q={quote(q)}" if q else PIN_HOME))
+
+    def request(self, msg: dict):
+        ops = [o for o in msg.get("ops", []) if o in ("cutout", "x2", "x4")]
+        names = {"cutout": "Cutout", "x2": "2x", "x4": "4x"}
+        label = " + ".join(names[o] for o in ops) or "Import"
+        rid = json.dumps(str(msg.get("id", "")))
+        self.win.flash(f"Pinterest : {label} en cours…", 60000)
+
+        def progress(pct, text):
+            self.win.flash(f"Pinterest · {label} : {text}" + (f" {pct} %" if pct >= 0 else ""), 60000)
+
+        def done(path):
+            self.page.runJavaScript(f"window.__ytrDone && window.__ytrDone({rid}, true)")
+            self.add_recent(path)
+            self.win.refresh_library()
+            self.win.flash(f"✔ Pinterest : {Path(path).name} prêt — glisse-le depuis « Imports récents ».")
+
+        def fail(msg_):
+            self.page.runJavaScript(f"window.__ytrDone && window.__ytrDone({rid}, false)")
+            self.win.flash("✖ Pinterest : " + msg_, 20000)
+
+        self.win.run_task(imaging.process_pin, msg.get("src", ""), msg.get("title", "image"), ops,
+                          self.win.settings, on_done=done, on_fail=fail, on_progress=progress)
+
+    def add_recent(self, path: str):
+        it = QListWidgetItem()
+        st = Path(path).stat()
+        it.setData(ROLE, {"kind": "file", "path": path, "size": st.st_size, "dur": ""})
+        it.setSizeHint(QSize(CARD_W, CARD_H))
+        it.setToolTip(path)
+        self.tray.insertItem(0, it)
+        self.tray.scrollToItem(it)
 
 
 # --------------------------------------------------------------------------- #
@@ -1154,7 +1332,7 @@ class MainWindow(QMainWindow):
         ph.setContentsMargins(3, 3, 3, 3)
         ph.setSpacing(2)
         self.pill_group = QButtonGroup(self)
-        for i, t in enumerate(("Tout", "Vidéos", "Sons")):
+        for i, t in enumerate(("Tout", "Vidéos", "Sons", "Images")):
             b = QPushButton(t)
             b.setObjectName("pill")
             b.setCheckable(True)
@@ -1179,8 +1357,10 @@ class MainWindow(QMainWindow):
         self.side_yt = SideItem("youtube", "Recherche YouTube")
         self.side_mi = SideItem("button", "MyInstants")
         self.side_fav = SideItem("star", "Favoris")
+        self.side_pin = SideItem("pinterest", "Pinterest", count=False)
         self.side_all = SideItem("layers", "Téléchargements")
-        for b, key in ((self.side_yt, "yt"), (self.side_mi, "mi"), (self.side_fav, "fav"), (self.side_all, "all")):
+        for b, key in ((self.side_yt, "yt"), (self.side_mi, "mi"), (self.side_pin, "pin"), (self.side_fav, "fav"),
+                       (self.side_all, "all")):
             self.side_group.addButton(b)
             b.clicked.connect(lambda _=False, k=key: self.show_view(k))
             v.addWidget(b)
@@ -1279,6 +1459,10 @@ class MainWindow(QMainWindow):
             self.stack.addWidget(view)
         self.yt_view.verticalScrollBar().valueChanged.connect(self._maybe_load_more)
         self.mi_view.verticalScrollBar().valueChanged.connect(self._mi_maybe_more)
+        self.pin_pane = None                 # créé à la 1re ouverture (le navigateur est lourd)
+        self.pin_host = QWidget()
+        QVBoxLayout(self.pin_host).setContentsMargins(0, 0, 0, 0)
+        self.stack.addWidget(self.pin_host)
         v.addWidget(self.stack, 1)
         self.flash_lbl = QLabel("")
         self.flash_lbl.setObjectName("flash")
@@ -1324,7 +1508,8 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------- vues
     def show_view(self, key: str):
         self.view = key
-        {"yt": self.side_yt, "mi": self.side_mi, "fav": self.side_fav, "all": self.side_all}[key].setChecked(True)
+        {"yt": self.side_yt, "mi": self.side_mi, "pin": self.side_pin, "fav": self.side_fav,
+         "all": self.side_all}[key].setChecked(True)
         self.sort.blockSignals(True)
         self.sort.clear()
         if key == "yt":
@@ -1341,12 +1526,20 @@ class MainWindow(QMainWindow):
             self.search.setText(self.mi_query)
             if not self.mi_ids and not self.mi_loading:
                 self.mi_reload()
+        elif key == "pin":
+            if self.pin_pane is None:
+                self.pin_pane = PinterestPane(self)
+                self.pin_host.layout().addWidget(self.pin_pane)
+            self.stack.setCurrentWidget(self.pin_host)
+            self.search.setPlaceholderText("Rechercher sur Pinterest…  (ex. anime background, overlay)")
+            self.search.setText(self.pin_pane.query)
         else:
             self.sort.addItems(["Plus récents", "Nom (A → Z)", "Taille"])
             self.stack.setCurrentWidget(self.lib_view)
             self.search.setPlaceholderText("Rechercher sur YouTube…  (ou colle un lien)")
         self.sort.blockSignals(False)
         self.pills.setVisible(key in ("all", "fav"))
+        self.sort.setVisible(key != "pin")
         if key in ("all", "fav"):
             self.refresh_library()
         self._update_header()
@@ -1362,6 +1555,10 @@ class MainWindow(QMainWindow):
             title = f"« {self.mi_query} »" if self.mi_query else f"MyInstants · {label}"
             n = len(self.mi_ids)
             self.count_lbl.setText("Chargement…" if self.mi_loading and not n else f"{n} sons")
+        elif self.view == "pin":
+            q = self.pin_pane.query if self.pin_pane else ""
+            title = f"Pinterest · « {q} »" if q else "Pinterest"
+            self.count_lbl.setText("survole une image : Import · Cutout · 2x · 4x")
         else:
             title = "Favoris" if self.view == "fav" else "Téléchargements"
             self.count_lbl.setText(f"{self.lib_view.count()} fichiers")
@@ -1369,6 +1566,8 @@ class MainWindow(QMainWindow):
         self._update_action()
 
     def current_view(self) -> TileView:
+        if self.view == "pin" and self.pin_pane:
+            return self.pin_pane.tray
         return {"yt": self.yt_view, "mi": self.mi_view}.get(self.view, self.lib_view)
 
     def _update_action(self):
@@ -1411,6 +1610,12 @@ class MainWindow(QMainWindow):
             return
         if src == "mi":
             self.mi_search(q)
+            return
+        if self.view == "pin" and source is None and self.pin_pane:
+            self.pin_pane.search(q)
+            if q:
+                self._add_history("pin:" + q)
+            self._update_header()
             return
         if not q:
             return
@@ -1621,6 +1826,9 @@ class MainWindow(QMainWindow):
             src = d["files"].get("wav") or d["files"].get("mp3")
             url = QUrl.fromLocalFile(src) if src and Path(src).exists() else QUrl(self.relay.local_url(item["mp3"]))
             self.preview.play_url(url, False)
+        elif kind == "file" and is_image_file(path := d["path"]):
+            pm = QPixmap(path)
+            self.preview.start(d, Path(path).stem, f"Image · {pm.width()} × {pm.height()} px", pm)
         elif kind == "file":
             path = d["path"]
             vid = is_video_file(path)
@@ -1657,6 +1865,15 @@ class MainWindow(QMainWindow):
         self.settings.save()
         self._fill_history()
 
+    def open_history(self, text: str, src: str):
+        if src == "pin":
+            self.show_view("pin")
+            self.search.setText(text)
+            self.pin_pane.search(text)
+            self._update_header()
+        else:
+            self.new_search(text, src)
+
     def _clear_history(self):
         self.settings.history = []
         self.settings.save()
@@ -1668,12 +1885,12 @@ class MainWindow(QMainWindow):
             if w:
                 w.deleteLater()
         for q in self.settings.history:
-            mi = q.startswith("mi:")
-            text = q[3:] if mi else q
-            b = SideItem("button" if mi else "search", text, indent=14, count=False)
+            src = "mi" if q.startswith("mi:") else ("pin" if q.startswith("pin:") else "yt")
+            text = q.split(":", 1)[1] if src != "yt" else q
+            b = SideItem({"mi": "button", "pin": "pinterest"}.get(src, "search"), text, indent=14, count=False)
             b.setCheckable(False)
-            b.setToolTip(("MyInstants : " if mi else "YouTube : ") + text)
-            b.clicked.connect(lambda _=False, t=text, m=mi: self.new_search(t, "mi" if m else "yt"))
+            b.setToolTip({"mi": "MyInstants : ", "pin": "Pinterest : "}.get(src, "YouTube : ") + text)
+            b.clicked.connect(lambda _=False, t=text, sr=src: self.open_history(t, sr))
             self.history_box.addWidget(b)
 
     # ---------------------------------------------------- téléchargement
@@ -1773,6 +1990,15 @@ class MainWindow(QMainWindow):
         path = d["path"]
         if path in self.file_thumbs:
             return self.file_thumbs[path]
+        if is_image_file(path):
+            reader = QImageReader(path)
+            reader.setAutoTransform(True)
+            sz = reader.size()
+            if sz.isValid() and max(sz.width(), sz.height()) > 480:
+                reader.setScaledSize(sz.scaled(480, 480, Qt.KeepAspectRatio))
+            pm = QPixmap.fromImage(reader.read())
+            self.file_thumbs[path] = pm
+            return pm
         cached = THUMBS / (Path(path).name + ".jpg")
         if cached.exists():
             pm = QPixmap(str(cached))
@@ -1805,7 +2031,9 @@ class MainWindow(QMainWindow):
         if kind == 1:
             files = [p for p in files if is_video_file(str(p))]
         elif kind == 2:
-            files = [p for p in files if not is_video_file(str(p))]
+            files = [p for p in files if not is_video_file(str(p)) and not is_image_file(str(p))]
+        elif kind == 3:
+            files = [p for p in files if is_image_file(str(p))]
         stats = {}
         for p in list(files):
             try:

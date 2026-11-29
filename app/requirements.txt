@@ -1,6 +1,11 @@
 PySide6-Essentials>=6.6
 PySide6-Addons>=6.6
-yt-dlp[default]>=2026.10.26
+PySide6-WebEngine>=6.6
+yt-dlp[default]>=2026.11.23
 requests>=2.31
 imageio-ffmpeg>=0.5
 deno>=2.4
+Pillow>=10
+numpy>=1.26
+onnxruntime-directml>=1.17; sys_platform == "win32"
+onnxruntime>=1.17; sys_platform != "win32"

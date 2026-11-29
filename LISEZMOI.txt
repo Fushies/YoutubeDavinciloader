@@ -60,8 +60,24 @@ MyInstants
 - Glisse un son directement sur la timeline : il est téléchargé en WAV à la volée.
   (Ou ⬇ pour choisir WAV ou MP3 d'origine.)
 
+Pinterest
+- Onglet "Pinterest" à gauche : le vrai site Pinterest, dans l'application. Connecte-toi une
+  fois (e-mail + mot de passe) : la session est gardée dans le dossier d'installation.
+  La barre de recherche en haut cherche alors sur Pinterest.
+- Survole une image : une barre apparaît dessus :
+    • Import  : image en pleine résolution (l'original, pas la miniature).
+    • Cutout  : supprime le fond -> PNG transparent. ▾ : Cutout + 2x, Cutout + 4x.
+    • 2x / 4x : agrandissement par IA (Real-ESRGAN) ; les proportions restent identiques,
+                l'image est simplement 2 ou 4 fois plus détaillée (max 8192 px de côté).
+- Tout se fait sur ton PC, rien n'est envoyé en ligne. La 1re fois, les moteurs se téléchargent
+  dans le dossier "tools" (45 Mo pour l'agrandissement, 180 Mo pour le détourage).
+  L'agrandissement utilise ta carte graphique (NVIDIA / AMD / Intel) ; sans carte compatible,
+  l'image est agrandie de façon classique.
+- Les images apparaissent dans "Imports récents" sous Pinterest : glisse-les sur la timeline
+  ou dans le Media Pool. On les retrouve aussi dans "Téléchargements" (filtre "Images").
+
 Bibliothèque
-- "Téléchargements" : tous tes fichiers, filtrables Tout / Vidéos / Sons, triables, avec aperçu.
+- "Téléchargements" : tous tes fichiers, filtrables Tout / Vidéos / Sons / Images, triables, avec aperçu.
   Étoile = favori. Sélection multiple puis glisser pour en mettre plusieurs d'un coup dans Resolve.
 - "Recherches récentes" : un clic relance la recherche (YouTube ou MyInstants).
 

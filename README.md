@@ -18,6 +18,8 @@ Mode d'emploi complet : [LISEZMOI.txt](LISEZMOI.txt).
 
 - Recherche YouTube avec miniatures, tri et chargement continu.
 - Onglet MyInstants : tendances, catégories, recherche, écoute immédiate.
+- Onglet Pinterest intégré (avec ton compte) : barre **Import · Cutout · 2x · 4x** au survol des images.
+- Suppression du fond (IS-Net) et agrandissement IA x2 / x4 (Real-ESRGAN), 100 % en local.
 - Aperçu intégré (vidéo 360p avec le son) avant de télécharger.
 - Téléchargement rapide multi-connexions, assemblé sans ré-encodage (qualité identique).
 - Vidéo MP4 1080p H.264 + AAC (conversion automatique si besoin), audio WAV 48 kHz ou MP3.
@@ -30,6 +32,8 @@ Mode d'emploi complet : [LISEZMOI.txt](LISEZMOI.txt).
 | --- | --- |
 | `app/yt_resolve.py` | Interface (PySide6) |
 | `app/core.py` | Recherche, téléchargement, MyInstants, mise à jour de yt-dlp |
+| `app/imaging.py` | Images Pinterest : import, détourage, agrandissement IA |
+| `app/pinterest_overlay.js` | Barre Import / Cutout / 2x / 4x injectée dans Pinterest |
 | `app/requirements.txt` | Dépendances Python |
 | `Installer.bat` | Installation sur le disque choisi (D: par défaut) |
 | `scripts/` | Lancer, mettre à jour, désinstaller (copiés dans le dossier d'installation) |

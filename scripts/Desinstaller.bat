@@ -9,6 +9,7 @@ powershell -NoProfile -Command "Remove-Item -ErrorAction SilentlyContinue ([Envi
 rmdir /S /Q "%~dp0python" 2>nul
 rmdir /S /Q "%~dp0app" 2>nul
 rmdir /S /Q "%~dp0cache" 2>nul
+rmdir /S /Q "%~dp0tools" 2>nul
 del /Q "%~dp0settings.json" "%~dp0Lancer.bat" "%~dp0Mettre-a-jour.bat" "%~dp0LISEZMOI.txt" 2>nul
 echo Termine. Le dossier Telechargements est toujours la : %~dp0Telechargements
 pause

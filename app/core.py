@@ -14,7 +14,7 @@ from PySide6.QtCore import QObject, QRunnable, Signal
 
 APP_NAME = "YouTube pour Resolve"
 PAGE_SIZE = 24
-MEDIA_EXT = {".mp4", ".mov", ".wav", ".mp3", ".m4a"}
+MEDIA_EXT = {".mp4", ".mov", ".wav", ".mp3", ".m4a", ".png", ".jpg", ".jpeg"}
 IS_WIN = sys.platform.startswith("win")
 
 
