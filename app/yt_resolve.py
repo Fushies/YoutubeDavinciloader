@@ -102,6 +102,8 @@ _ICONS = {
     "back": '<path d="M15 5l-7 7 7 7"/>',
     "fwd": '<path d="M9 5l7 7-7 7"/>',
     "reload": '<path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/>',
+    "down": '<path d="M6 9l6 6 6-6"/>',
+    "up_arrow": '<path d="M6 15l6-6 6 6"/>',
     "home": '<path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/>',
     "external": '<path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
 }
@@ -795,31 +797,7 @@ class PinterestPane(QWidget):
         v.setContentsMargins(0, 0, 0, 0)
         v.setSpacing(8)
 
-        nav = QHBoxLayout()
-        nav.setSpacing(2)
         self.view = QWebEngineView()
-        for icon, tip, fn in (("back", "Précédent", lambda: self.view.back()),
-                              ("fwd", "Suivant", lambda: self.view.forward()),
-                              ("reload", "Recharger", lambda: self.view.reload()),
-                              ("home", "Accueil Pinterest", lambda: self.view.setUrl(QUrl(PIN_HOME)))):
-            b = QToolButton()
-            b.setObjectName("tb")
-            b.setIcon(svg_icon(icon, TEXT, 16))
-            b.setToolTip(tip)
-            b.setCursor(Qt.PointingHandCursor)
-            b.clicked.connect(fn)
-            nav.addWidget(b)
-        self.url_lbl = QLabel()
-        self.url_lbl.setObjectName("hint")
-        nav.addSpacing(8)
-        nav.addWidget(self.url_lbl, 1)
-        ext = QToolButton()
-        ext.setObjectName("tb")
-        ext.setIcon(svg_icon("external", MUTED, 16))
-        ext.setToolTip("Ouvrir cette page dans ton navigateur")
-        ext.clicked.connect(lambda: QDesktopServices.openUrl(self.view.url()))
-        nav.addWidget(ext)
-        v.addLayout(nav)
 
         # profil enregistré dans le dossier d'installation : la connexion reste après redémarrage
         web_dir = core.CACHE / "web"
@@ -839,18 +817,21 @@ class PinterestPane(QWidget):
         self.profile.scripts().insert(script)
         self.page = PinPage(self.profile, self)
         self.view.setPage(self.page)
-        self.view.urlChanged.connect(lambda u: self.url_lbl.setText(u.toString()[:120]))
         self.view.setUrl(QUrl(PIN_HOME))
         v.addWidget(self.view, 1)
 
         head = QHBoxLayout()
-        t = QLabel("Imports récents")
-        t.setObjectName("h")
-        hint = QLabel("glisse une image sur ta timeline ou dans le Media Pool")
-        hint.setObjectName("hint")
-        head.addWidget(t)
+        head.setContentsMargins(0, 0, 0, 0)
+        self.tray_btn = QToolButton()
+        self.tray_btn.setObjectName("trayToggle")
+        self.tray_btn.setCursor(Qt.PointingHandCursor)
+        self.tray_btn.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+        self.tray_btn.clicked.connect(lambda: self.set_tray_open(not self.tray.isVisible()))
+        self.tray_hint = QLabel("glisse une image sur ta timeline ou dans le Media Pool")
+        self.tray_hint.setObjectName("hint")
+        head.addWidget(self.tray_btn)
         head.addSpacing(8)
-        head.addWidget(hint, 1)
+        head.addWidget(self.tray_hint, 1)
         v.addLayout(head)
         self.tray = TileView(win, "Survole une image Pinterest puis clique Import, Cutout, 2x ou 4x.\n"
                                   "Les images apparaissent ici et dans « Téléchargements ».")
@@ -863,6 +844,18 @@ class PinterestPane(QWidget):
         self.tray.itemDoubleClicked.connect(win._double_click)
         self.tray.customContextMenuRequested.connect(lambda pos: win._context_menu(self.tray, pos))
         v.addWidget(self.tray)
+        self.set_tray_open(not win.settings.pin_tray_collapsed, save=False)
+
+    def set_tray_open(self, on: bool, save: bool = True):
+        self.tray.setVisible(on)
+        self.tray_hint.setVisible(on)
+        n = self.tray.count()
+        self.tray_btn.setIcon(svg_icon("down" if on else "up_arrow", TEXT, 12))
+        self.tray_btn.setText(f"Imports récents{f' ({n})' if n else ''}")
+        self.tray_btn.setToolTip("Replier la bande" if on else "Déplier la bande")
+        if save:
+            self.win.settings.pin_tray_collapsed = not on
+            self.win.settings.save()
 
     def search(self, q: str):
         from urllib.parse import quote
@@ -899,6 +892,7 @@ class PinterestPane(QWidget):
         it.setSizeHint(QSize(CARD_W, CARD_H))
         it.setToolTip(path)
         self.tray.insertItem(0, it)
+        self.set_tray_open(True, save=False)        # un nouvel import : on montre la bande pour le glisser
         self.tray.scrollToItem(it)
 
 
@@ -1162,6 +1156,8 @@ QWidget#topbar {{ background: {PANEL}; border-bottom: 1px solid {LINE}; }}
 QWidget#sidebar {{ background: {PANEL}; border-right: 1px solid {LINE}; }}
 QWidget#main {{ background: {BG}; }}
 QFrame#preview {{ background: {PANEL}; border-top: 1px solid {LINE}; }}
+QToolButton#trayToggle {{ background: transparent; border: 0; color: #ffffff; font-weight: 600; padding: 2px 4px; }}
+QToolButton#trayToggle:hover {{ color: {ACCENT}; }}
 QFrame#banner {{ background: #2a2a1c; border: 1px solid #4b5222; border-radius: 8px; }}
 QLabel#bannerText {{ color: #e9edd2; }}
 QWidget#dlgInner {{ background: {BG}; }}
@@ -1540,6 +1536,8 @@ class MainWindow(QMainWindow):
         self.sort.blockSignals(False)
         self.pills.setVisible(key in ("all", "fav"))
         self.sort.setVisible(key != "pin")
+        for wdg in (self.title, self.count_lbl, self.action_btn):
+            wdg.setVisible(key != "pin")
         if key in ("all", "fav"):
             self.refresh_library()
         self._update_header()

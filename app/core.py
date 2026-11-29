@@ -61,6 +61,7 @@ class Settings:
         self.ytdlp_channel = "stable"      # "stable" ou "nightly"
         self.ytdlp_auto_update = True      # mise à jour auto de yt-dlp au démarrage
         self.ytdlp_last_check = 0.0        # horodatage de la dernière vérification
+        self.pin_tray_collapsed = False    # bande "Imports récents" repliée sous Pinterest
         try:
             data = json.loads(self.FILE.read_text(encoding="utf-8"))
             self.__dict__.update({k: v for k, v in data.items() if k in self.__dict__})
